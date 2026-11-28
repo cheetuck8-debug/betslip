@@ -352,7 +352,7 @@ render();
 
 // —— 密码门：只在公网 github.io 上拦，本机 file:// 和 VPS 不弹 ——
 (function gate(){
-  const HASH = 3759190041;                        // djb2("k7Slip2026")
+  const HASH = 4046828164;                        // djb2("886362")
   const h = s => { let x = 5381; for (const c of s) x = ((x * 33) ^ c.codePointAt(0)) >>> 0; return x; };
   if (!/\.github\.io$/.test(location.hostname)) return;
   const el = $('gate');
