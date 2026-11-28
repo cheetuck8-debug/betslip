@@ -16,8 +16,9 @@
   header.top{margin:0 0 18px}
   header.top h1{font-size:19px;margin:0 0 3px}
   header.top p{margin:0;color:#7b8a85;font-size:12.5px}
-  .cols{display:grid;grid-template-columns:minmax(360px,1fr) 430px;gap:20px;align-items:start}
-  @media(max-width:880px){.cols{grid-template-columns:1fr}}
+  .cols{display:block}
+  /* 票据预览已关：渲染到屏幕外，打印时才回到纸面 */
+  #paper{position:absolute;left:-99999px;top:0;width:400px}
 
   .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;
         box-shadow:0 1px 2px rgba(0,0,0,.04)}
@@ -93,6 +94,7 @@
     @page{margin:12mm}
     body{background:#fff;padding:0}
     header.top,.form,.noprint{display:none!important}
+    #paper{position:static!important;left:auto!important;width:auto!important}
     .cols{display:block}
     .ticket{box-shadow:none;border:1px solid #ddd}
     .cp{display:none}
@@ -111,7 +113,7 @@
 </div>
 <header class="top">
   <h1>足球注单收据生成器</h1>
-  <p>填好左边，右边就是客户拿到的那张票 · 打印会自动隐藏表单和复制按钮</p>
+  <p>填完点「打印 / 另存 PDF」，出票时自动隐藏表单</p>
 </header>
 
 <div class="cols">
@@ -148,12 +150,6 @@
           <select id="cur">
             <option>MYR</option><option>BDT</option><option>VND</option><option>LKR</option>
           </select></div>
-        <div><label>负赔率金额口径</label>
-          <select id="mymode">
-            <option value="win" selected>填的是净赢额（1500→Cost1320/回2820）</option>
-            <option value="stake">填的是实付 Cost（1320→回2820）</option>
-            <option value="full">输0.69·赢足（2000→回4000）</option>
-          </select></div>
       </div>
       <div class="bets" id="rows"></div>
       <div class="row"><button id="add" type="button">＋ 添加一场</button></div>
@@ -171,7 +167,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const STATUS = ['Open','Won','Lost','Void'];
-const blank = () => ({bet:'', odds:'', type:'Asian Handicap', event:'', edate:'', league:'', stake:'', status:'Open', result:''});
+const TYPES = ['Live Betting Asian Handicap','Live Betting O/U','Live Betting 1X2','Prematch Asian Handicap','Prematch O/U','Prematch 1X2','Outright','Correct Score'];
+const blank = () => ({bet:'', odds:'', type:'Live Betting Asian Handicap', score:'', event:'', edate:'', league:'', stake:'', status:'Open', result:''});
 let bets = [blank()];
 let mode = 'single';
 
@@ -183,13 +180,10 @@ const oddsVal = v => { const n = parseFloat(v); return isFinite(n) && Math.abs(n
 const fmt = () => $('ofmt').value;
 const mult = o => fmt() === 'MY' ? (o > 0 ? 1 + o : o < 0 ? 1 + 1 / -o : 0) : (o > 0 ? o : 0);
 // 票上两个金额：Cost = 实付（负赔率只有 0.69 倍担风险），Return = 赢时拿回
-const mymode = () => $('mymode').value;
 const costOf = b => { const o = oddsVal(b.odds), s = num(b.stake);
-  if (fmt() !== 'MY' || o >= 0) return s;
-  return mymode() === 'stake' ? s : s * Math.abs(o); };
+  return (fmt() === 'MY' && o < 0) ? s * Math.abs(o) : s; };
 const backOf = b => { const o = oddsVal(b.odds), s = num(b.stake);
-  if (fmt() !== 'MY' || o >= 0) return s * mult(o);
-  return mymode() === 'stake' ? s * mult(o) : mymode() === 'full' ? s * 2 : s * (1 + Math.abs(o)); };
+  return (fmt() === 'MY' && o < 0) ? s * (1 + Math.abs(o)) : s * mult(o); };
 const boxOf = b => costOf(b) * 0.01;   // Mystery Box Contribution = Cost 的 1%
 
 function maths(list, mode){
@@ -225,8 +219,11 @@ function render(){
         <div><label>Bet（投注对象 + 盘口）</label><input data-f="bet" value="${esc(b.bet)}" placeholder="Inter Miami CF -0.25"></div>
         <div><label>Odds</label><input data-f="odds" value="${esc(b.odds)}" placeholder="-0.88"></div>
       </div>
-      <label>Bet Type</label>
-      <input data-f="type" value="${esc(b.type)}" placeholder="[0:0]Live Betting Asian Handicap">
+      <div class="grid2">
+        <div><label>Bet Type</label>
+          <select data-f="type">${TYPES.map(t => `<option ${t===b.type?'selected':''}>${t}</option>`).join('')}</select></div>
+        <div><label>场上比分（可空，如 1:2）</label><input data-f="score" value="${esc(b.score)}" placeholder="1:2"></div>
+      </div>
       <label>Event（对阵）</label>
       <input data-f="event" value="${esc(b.event)}" placeholder="New England Revolution vs Inter Miami CF">
       <div class="grid2">
@@ -234,7 +231,7 @@ function render(){
         <div><label>League</label><input data-f="league" value="${esc(b.league)}" placeholder="USA - MLS"></div>
       </div>
       <div class="grid3">
-        <div><label>金额（Bet Amount）</label><input data-f="stake" value="${esc(b.stake)}" inputmode="decimal" placeholder="1500.00"></div>
+        <div><label>投注额 Stake</label><input data-f="stake" value="${esc(b.stake)}" inputmode="decimal" placeholder="2000.00"></div>
         <div><label>Status</label>
           <select data-f="status">${STATUS.map(s => `<option ${s===b.status?'selected':''}>${s}</option>`).join('')}</select></div>
         <div><label>Result（比分）</label><input data-f="result" value="${esc(b.result)}" placeholder="1 : 2"></div>
@@ -254,7 +251,7 @@ function paint(){
     <div class="blk">
       <div class="kv"><span class="k">Bet:</span><span class="v hl">${esc(b.bet || '—')}</span></div>
       <div class="kv"><span class="k">Odds:</span><span class="v">${od(b.odds)}</span></div>
-      <div class="kv"><span class="k">Bet Type:</span><span class="v">${esc(b.type || '—')}</span></div>
+      <div class="kv"><span class="k">Bet Type:</span><span class="v">${esc((b.score ? '[' + b.score + ']' : '') + (b.type || '—'))}</span></div>
       <div class="kv"><span class="k">Event:</span><span class="v">${esc(b.event || '—')}</span></div>
       <div class="kv"><span class="k">Event Date:</span><span class="v">${esc(b.edate || '—')}</span></div>
       <div class="kv"><span class="k">League:</span><span class="v">${esc(b.league || '—')}</span></div>
@@ -298,7 +295,6 @@ $('rows').addEventListener('click', e => {
 $('pid').addEventListener('input', () => { $('bid').value = nextId($('pid').value); paint(); });
 $('cur').addEventListener('change', paint);
 $('ofmt').addEventListener('change', paint);
-$('mymode').addEventListener('change', paint);
 $('mode').addEventListener('change', () => { mode = $('mode').value; paint(); });
 $('add').addEventListener('click', () => { bets.push(blank()); render(); });
 $('regen').addEventListener('click', () => { $('pid').value = randId(); $('bid').value = nextId($('pid').value); paint(); });
@@ -320,29 +316,28 @@ $('paper').addEventListener('click', e => {
 // —— 自检：真单公式 Cost=金额×|赔率|、Return=Cost+金额（1320+1500=2820）——
 (function selfCheck(){
   const ok = (c, msg) => console.assert(c, 'selfCheck failed: ' + msg);
-  const kf = $('ofmt').value, km = $('mymode').value;
+  const kf = $('ofmt').value;
 
   $('ofmt').value = 'EU';                       // EU：Cost=金额，Return=金额×赔率
   const eu = maths([{bet:'A',odds:'2.5',stake:'100'}],'single');
   ok(Math.abs(eu.cost - 100) < 1e-9, 'EU cost 100');
   ok(Math.abs(eu.payout - 250) < 1e-9, 'EU return 250');
 
-  $('ofmt').value = 'MY'; $('mymode').value = 'win';
+  $('ofmt').value = 'MY';                       // 负赔率：Cost=投注额×|赔率|，Return=Cost+投注额
   const w = maths([{bet:'A',odds:'-0.88',stake:'1500'}],'single');
-  ok(Math.abs(w.cost - 1320) < 1e-9, 'MY win-mode cost 1320');
-  ok(Math.abs(w.payout - 2820) < 1e-9, 'MY win-mode return 2820');
-  ok(Math.abs(maths([{bet:'A',odds:'-0.69',stake:'2000'}],'single').cost - 1380) < 1e-9, 'cost 1380');
-  ok(Math.abs(maths([{bet:'A',odds:'-0.69',stake:'2000'}],'single').payout - 3380) < 1e-9, 'return 3380');
-
-  $('mymode').value = 'stake';
-  const s2 = maths([{bet:'A',odds:'-0.69',stake:'1380'}],'single');
-  ok(Math.abs(s2.cost - 1380) < 1e-9, 'stake-mode cost');
-  ok(Math.abs(s2.payout - 3380) < 1e-9, 'stake-mode 1380→3380');
+  ok(Math.abs(w.cost - 1320) < 1e-9, 'MY cost 1320');
+  ok(Math.abs(w.payout - 2820) < 1e-9, 'MY return 2820');
+  const w2 = maths([{bet:'A',odds:'-0.69',stake:'2000'}],'single');
+  ok(Math.abs(w2.cost - 1380) < 1e-9, 'cost 1380');
+  ok(Math.abs(w2.payout - 3380) < 1e-9, 'return 3380');
+  const p = maths([{bet:'A',odds:'0.97',stake:'520'}],'single');   // 正赔率：Stake 即为 Cost
+  ok(Math.abs(p.cost - 520) < 1e-9, 'pos cost 520');
+  ok(Math.abs(p.payout - 1024.4) < 0.01, 'pos return 1024.40');
 
   $('ofmt').value = 'EU';
   ok(maths([{bet:'A',odds:'1.9',stake:''}],'parlay').payout === 0, 'parlay needs every stake');
   ok(maths([blank()],'single').payout === 0, 'empty ticket pays 0');
-  $('ofmt').value = kf; $('mymode').value = km;
+  $('ofmt').value = kf;
 })();
 
 $('pid').value = randId();
