@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>足球注单收据生成器</title>
+<style>
+  :root{
+    --ink:#1b1b1b; --muted:#8a8a8a; --line:#e6e6e6; --surface:#fff;
+    --accent:#0d9c6a; --accent-soft:#e6f7ef; --gold:#d99a2b;
+    --win:#12a05c; --lose:#c0392b; --bg:#eef1f0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:22px;color:var(--ink);background:var(--bg);
+      font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  header.top{margin:0 0 18px}
+  header.top h1{font-size:19px;margin:0 0 3px}
+  header.top p{margin:0;color:#7b8a85;font-size:12.5px}
+  .cols{display:grid;grid-template-columns:minmax(360px,1fr) 430px;gap:20px;align-items:start}
+  @media(max-width:880px){.cols{grid-template-columns:1fr}}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;
+        box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .card+.card{margin-top:14px}
+  .card-title{display:flex;align-items:center;gap:8px;font:700 11px/1 system-ui,sans-serif;
+        letter-spacing:.1em;text-transform:uppercase;color:#8a9a94;margin:0 0 8px}
+  .card-title::after{content:"";flex:1;height:1px;background:var(--line)}
+
+  label{display:block;font-size:11.5px;color:#7b8a85;margin:8px 0 4px}
+  input,select{width:100%;height:37px;padding:0 10px;border:1px solid var(--line);border-radius:9px;
+        background:#fcfdfd;color:var(--ink);font:inherit;transition:border-color .15s,box-shadow .15s}
+  select{appearance:none;padding-right:26px;
+        background-image:linear-gradient(45deg,transparent 50%,#9aa8a3 50%),
+                         linear-gradient(135deg,#9aa8a3 50%,transparent 50%);
+        background-position:calc(100% - 15px) 16px,calc(100% - 10px) 16px;
+        background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+  input:focus,select:focus{outline:none;border-color:var(--accent);background:#fff;
+        box-shadow:0 0 0 3px var(--accent-soft)}
+  input::placeholder{color:#aab6b2}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  #pid,#bid{font:600 12.5px/1 ui-monospace,Consolas,"Courier New",monospace}   /* 18 位号手机上也放得下 */
+  @media(max-width:520px){.grid2{grid-template-columns:1fr}}                     /* 窄屏一个字段一行，别截断 */
+
+  .bets{display:grid;gap:10px;margin-top:12px}
+  .bet{border:1px solid var(--line);border-radius:12px;padding:0 12px 12px;background:#fcfdfd}
+  .bet .head{display:flex;align-items:center;gap:8px;height:34px}
+  .idx{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:var(--accent);
+       color:#fff;font:700 11px/1 system-ui,sans-serif}
+  .head .lbl{font-size:11.5px;color:#7b8a85}
+  .del{margin-left:auto;border:0;background:none;color:#b8c2be;font:inherit;font-size:12px;
+       cursor:pointer;padding:2px 6px;border-radius:6px}
+  .del:hover{color:var(--lose);background:#fdeeec}
+
+  button{font:inherit;height:37px;padding:0 14px;border-radius:9px;border:1px solid var(--line);
+       background:#fff;color:var(--ink);cursor:pointer}
+  button:hover{border-color:#cfd8d4;background:#fafcfb}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  #print{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  #print:hover{background:#0b8a5e;border-color:#0b8a5e;color:#fff}
+  .ghost{color:#7b8a85}
+
+  /* ============ 票据 ============ */
+  .ticket{background:#fff;border:1px solid var(--line);border-radius:10px;padding:15px 17px;
+        font:13px/1.62 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;color:#1b1b1b;
+        box-shadow:0 10px 26px -16px rgba(0,0,0,.35)}
+  .kv{display:flex;align-items:baseline;gap:6px;padding:1.5px 0;min-width:0}
+  .kv .k{color:#333;white-space:nowrap}
+  .kv .v{font-weight:700;color:#111;overflow:hidden;text-overflow:ellipsis}
+  .kv .v.hl{color:var(--gold)}
+  .kv .v.ret{color:var(--win)}
+  .kv .v.won{color:var(--win)}
+  .kv .v.lost{color:var(--lose)}
+  .cp{margin-left:auto;height:22px;padding:0 7px;font-size:11px;border-radius:6px;color:#8a8a8a;
+      background:#fafafa;border:1px solid #eee;flex:none}
+  .cp:hover{color:#111;border-color:#ddd;background:#f4f4f4}
+  .gap{height:11px}
+  .blk+.blk{border-top:1px dashed #e8e8e8;margin-top:9px;padding-top:11px}
+  .ticket .sum{margin-top:11px;border-top:1px solid #e8e8e8;padding-top:9px}
+
+  /* 密码门（只在公网 github.io 上出现） */
+  #gate{position:fixed;inset:0;display:none;place-items:center;background:var(--bg);z-index:99;padding:20px}
+  #gate.on{display:grid}
+  .gatebox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 20px;width:100%;max-width:320px;
+        text-align:center;box-shadow:0 18px 40px -20px rgba(0,0,0,.35)}
+  .gtitle{font:700 15px/1.4 system-ui,sans-serif;margin-bottom:4px}
+  .ghint{color:#7b8a85;font-size:12.5px;margin:0 0 14px}
+  .gatebox input{text-align:center;letter-spacing:1px}
+  .gatebox button{width:100%;margin-top:10px;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .gerr{color:var(--lose);font-size:12.5px;height:18px;margin:8px 0 0}
+
+  @media print{
+    @page{margin:12mm}
+    body{background:#fff;padding:0}
+    header.top,.form,.noprint{display:none!important}
+    .cols{display:block}
+    .ticket{box-shadow:none;border:1px solid #ddd}
+    .cp{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="gate">
+  <form id="gateform" class="gatebox">
+    <div class="gtitle">足球注单收据生成器</div>
+    <p class="ghint">内部工具 · 输入密码进入</p>
+    <input id="pw" type="password" placeholder="密码" autocomplete="off">
+    <button type="submit">进入</button>
+    <p class="gerr" id="gerr"></p>
+  </form>
+</div>
+<header class="top">
+  <h1>足球注单收据生成器</h1>
+  <p>填好左边，右边就是客户拿到的那张票 · 打印会自动隐藏表单和复制按钮</p>
+</header>
+
+<div class="cols">
+  <section class="form">
+    <div class="card">
+      <div class="card-title">票号</div>
+      <div class="grid2">
+        <div><label>Purchase Ticket ID</label><input id="pid"></div>
+        <div><label>Bet Ticket ID（自动 = 票号 +1）</label><input id="bid" readonly></div>
+      </div>
+      <label>Bet Date</label><input id="bdate">
+      <div class="row">
+        <button id="regen" type="button" class="ghost">新票号</button>
+        <button id="nowbtn" type="button" class="ghost">当前时间</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">注单</div>
+      <div class="grid2">
+        <div><label>结算方式</label>
+          <select id="mode">
+            <option value="single">单关（每场独立）</option>
+            <option value="parlay">串关（全中才派彩）</option>
+          </select></div>
+        <div><label>赔率格式</label>
+          <select id="ofmt">
+            <option value="EU">EU 小数（1.85）</option>
+            <option value="MY" selected>MY 马来（0.69 / -0.69）</option>
+          </select></div>
+      </div>
+      <div class="grid2">
+        <div><label>货币</label>
+          <select id="cur">
+            <option>MYR</option><option>BDT</option><option>VND</option><option>LKR</option>
+          </select></div>
+        <div><label>负赔率金额口径</label>
+          <select id="mymode">
+            <option value="win" selected>填的是净赢额（1500→Cost1320/回2820）</option>
+            <option value="stake">填的是实付 Cost（1320→回2820）</option>
+            <option value="full">输0.69·赢足（2000→回4000）</option>
+          </select></div>
+      </div>
+      <div class="bets" id="rows"></div>
+      <div class="row"><button id="add" type="button">＋ 添加一场</button></div>
+    </div>
+
+    <div class="row">
+      <button id="print" type="button">打印 / 另存 PDF</button>
+      <button id="reset" type="button" class="ghost">清空重来</button>
+    </div>
+  </section>
+
+  <section id="paper"></section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STATUS = ['Open','Won','Lost','Void'];
+const blank = () => ({bet:'', odds:'', type:'Asian Handicap', event:'', edate:'', league:'', stake:'', status:'Open', result:''});
+let bets = [blank()];
+let mode = 'single';
+
+const num = v => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money = v => v.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
+
+const oddsVal = v => { const n = parseFloat(v); return isFinite(n) && Math.abs(n) >= 0.01 ? n : 0; };
+const fmt = () => $('ofmt').value;
+const mult = o => fmt() === 'MY' ? (o > 0 ? 1 + o : o < 0 ? 1 + 1 / -o : 0) : (o > 0 ? o : 0);
+// 票上两个金额：Cost = 实付（负赔率只有 0.69 倍担风险），Return = 赢时拿回
+const mymode = () => $('mymode').value;
+const costOf = b => { const o = oddsVal(b.odds), s = num(b.stake);
+  if (fmt() !== 'MY' || o >= 0) return s;
+  return mymode() === 'stake' ? s : s * Math.abs(o); };
+const backOf = b => { const o = oddsVal(b.odds), s = num(b.stake);
+  if (fmt() !== 'MY' || o >= 0) return s * mult(o);
+  return mymode() === 'stake' ? s * mult(o) : mymode() === 'full' ? s * 2 : s * (1 + Math.abs(o)); };
+const boxOf = b => costOf(b) * 0.01;   // Mystery Box Contribution = Cost 的 1%
+
+function maths(list, mode){
+  const rows = list.filter(b => b.bet.trim() || oddsVal(b.odds) || num(b.stake));
+  const cost = rows.reduce((a,b) => a + costOf(b), 0);
+  let odds = 0, payout = 0;
+  if (mode === 'parlay') {
+    if (rows.length && rows.every(b => mult(oddsVal(b.odds)) > 0 && costOf(b) > 0)) {
+      odds = rows.reduce((a,b) => a * mult(oddsVal(b.odds)), 1);
+      payout = cost * odds;
+    }
+  } else {
+    payout = rows.reduce((a,b) => a + backOf(b), 0);
+    odds = cost ? payout / cost : 0;
+  }
+  return {rows, cost, odds, payout};
+}
+
+const randId = () => '9' + String(Math.floor(Math.random()*1e17)).padStart(17,'0');
+const nextId = v => { try { return String(BigInt(v) + 1n); } catch { return v; } };   // 两张票号必须连号
+const nowStr = () => {
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const betId = (i) => { try { return String(BigInt($('bid').value) + BigInt(i)); } catch { return $('bid').value + (i ? '-' + (i+1) : ''); } };
+
+function render(){
+  $('rows').innerHTML = bets.map((b,i) => `
+    <div class="bet" data-i="${i}">
+      <div class="head"><span class="idx">${i+1}</span><span class="lbl">场次</span>
+        ${bets.length > 1 ? `<button class="del" type="button" data-del="${i}">删除</button>` : ''}</div>
+      <div class="grid2">
+        <div><label>Bet（投注对象 + 盘口）</label><input data-f="bet" value="${esc(b.bet)}" placeholder="Inter Miami CF -0.25"></div>
+        <div><label>Odds</label><input data-f="odds" value="${esc(b.odds)}" placeholder="-0.88"></div>
+      </div>
+      <label>Bet Type</label>
+      <input data-f="type" value="${esc(b.type)}" placeholder="[0:0]Live Betting Asian Handicap">
+      <label>Event（对阵）</label>
+      <input data-f="event" value="${esc(b.event)}" placeholder="New England Revolution vs Inter Miami CF">
+      <div class="grid2">
+        <div><label>Event Date</label><input data-f="edate" value="${esc(b.edate)}" placeholder="2026/11/02 05:30"></div>
+        <div><label>League</label><input data-f="league" value="${esc(b.league)}" placeholder="USA - MLS"></div>
+      </div>
+      <div class="grid3">
+        <div><label>金额（Bet Amount）</label><input data-f="stake" value="${esc(b.stake)}" inputmode="decimal" placeholder="1500.00"></div>
+        <div><label>Status</label>
+          <select data-f="status">${STATUS.map(s => `<option ${s===b.status?'selected':''}>${s}</option>`).join('')}</select></div>
+        <div><label>Result（比分）</label><input data-f="result" value="${esc(b.result)}" placeholder="1 : 2"></div>
+      </div>
+    </div>`).join('');
+  paint();
+}
+
+function paint(){
+  const cur = $('cur').value;
+  const m = v => `${money(v)} ${cur}`;
+  const {rows, cost, odds, payout} = maths(bets, mode);
+  const od = v => { const o = oddsVal(v); return o ? o.toFixed(2) + ' ' + fmt() : '—'; };
+  const per = b => mode === 'parlay' ? null : backOf(b);
+
+  const blocks = rows.length ? rows.map((b,i) => `
+    <div class="blk">
+      <div class="kv"><span class="k">Bet:</span><span class="v hl">${esc(b.bet || '—')}</span></div>
+      <div class="kv"><span class="k">Odds:</span><span class="v">${od(b.odds)}</span></div>
+      <div class="kv"><span class="k">Bet Type:</span><span class="v">${esc(b.type || '—')}</span></div>
+      <div class="kv"><span class="k">Event:</span><span class="v">${esc(b.event || '—')}</span></div>
+      <div class="kv"><span class="k">Event Date:</span><span class="v">${esc(b.edate || '—')}</span></div>
+      <div class="kv"><span class="k">League:</span><span class="v">${esc(b.league || '—')}</span></div>
+      <div class="kv"><span class="k">Mystery Box Contribution:</span><span class="v">${m(costOf(b) ? boxOf(b) : 0)}</span></div>
+      <div class="kv"><span class="k">Stake:</span><span class="v">${m(num(b.stake))}</span></div>
+      ${costOf(b) < num(b.stake) - 1e-9 ? `<div class="kv"><span class="k">Cost:</span><span class="v">${m(costOf(b))}</span></div>` : ''}
+      <div class="kv"><span class="k">Return:</span><span class="v ret">${per(b) === null || !mult(oddsVal(b.odds)) ? '—' : m(per(b))}</span></div>
+      <div class="kv"><span class="k">Status:</span><span class="v ${b.status === 'Won' ? 'won' : b.status === 'Lost' ? 'lost' : ''}">${esc(b.status)}</span></div>
+      ${b.result ? `<div class="kv"><span class="k">Result:</span><span class="v">${esc(b.result)}</span></div>` : ''}
+    </div>`).join('') : `<div class="blk" style="color:#aaa">（还没有填注单）</div>`;
+
+  const showSum = rows.length > 1 || mode === 'parlay';
+  $('paper').innerHTML = `
+  <div class="ticket">
+    <div class="kv"><span class="k">Purchase Ticket ID:</span><span class="v">${esc($('pid').value)}</span>
+      <button class="cp" data-copy="pid">复制</button></div>
+    <div class="kv"><span class="k">Bet Ticket ID:</span><span class="v">${esc(betId(0))}</span>
+      <button class="cp" data-copy="bid">复制</button></div>
+    <div class="kv"><span class="k">Bet Date:</span><span class="v">${esc($('bdate').value)}</span></div>
+    <div class="gap"></div>
+    ${blocks}
+    ${showSum ? `<div class="sum">
+      <div class="kv"><span class="k">Total Stake:</span><span class="v">${m(cost)}</span></div>
+      ${mode === 'parlay' ? `<div class="kv"><span class="k">Total Odds:</span><span class="v">${odds ? odds.toFixed(2) : '—'}</span></div>` : ''}
+      <div class="kv"><span class="k">Total Return:</span><span class="v ret">${m(payout)}</span></div>
+    </div>` : ''}
+  </div>`;
+}
+
+// —— 事件 ——
+$('rows').addEventListener('input', e => {
+  const el = e.target.closest('[data-f]'); if (!el) return;
+  bets[+el.closest('.bet').dataset.i][el.dataset.f] = el.value;
+  paint();
+});
+$('rows').addEventListener('click', e => {
+  const d = e.target.dataset.del; if (d == null) return;
+  bets.splice(+d, 1); if (!bets.length) bets.push(blank()); render();
+});
+['bdate'].forEach(id => $(id).addEventListener('input', paint));
+$('pid').addEventListener('input', () => { $('bid').value = nextId($('pid').value); paint(); });
+$('cur').addEventListener('change', paint);
+$('ofmt').addEventListener('change', paint);
+$('mymode').addEventListener('change', paint);
+$('mode').addEventListener('change', () => { mode = $('mode').value; paint(); });
+$('add').addEventListener('click', () => { bets.push(blank()); render(); });
+$('regen').addEventListener('click', () => { $('pid').value = randId(); $('bid').value = nextId($('pid').value); paint(); });
+$('nowbtn').addEventListener('click', () => { $('bdate').value = nowStr(); paint(); });
+$('reset').addEventListener('click', () => {
+  bets = [blank()]; mode = 'single'; $('mode').value = 'single';
+  $('pid').value = randId(); $('bid').value = nextId($('pid').value); $('bdate').value = nowStr(); render();
+});
+$('print').addEventListener('click', () => window.print());
+$('paper').addEventListener('click', e => {
+  const id = e.target.dataset.copy; if (!id) return;
+  const v = id === 'bid' ? betId(0) : $(id).value;
+  navigator.clipboard.writeText(v).then(() => {
+    e.target.textContent = '已复制';
+    setTimeout(() => e.target.textContent = '复制', 1200);
+  });
+});
+
+// —— 自检：真单公式 Cost=金额×|赔率|、Return=Cost+金额（1320+1500=2820）——
+(function selfCheck(){
+  const ok = (c, msg) => console.assert(c, 'selfCheck failed: ' + msg);
+  const kf = $('ofmt').value, km = $('mymode').value;
+
+  $('ofmt').value = 'EU';                       // EU：Cost=金额，Return=金额×赔率
+  const eu = maths([{bet:'A',odds:'2.5',stake:'100'}],'single');
+  ok(Math.abs(eu.cost - 100) < 1e-9, 'EU cost 100');
+  ok(Math.abs(eu.payout - 250) < 1e-9, 'EU return 250');
+
+  $('ofmt').value = 'MY'; $('mymode').value = 'win';
+  const w = maths([{bet:'A',odds:'-0.88',stake:'1500'}],'single');
+  ok(Math.abs(w.cost - 1320) < 1e-9, 'MY win-mode cost 1320');
+  ok(Math.abs(w.payout - 2820) < 1e-9, 'MY win-mode return 2820');
+  ok(Math.abs(maths([{bet:'A',odds:'-0.69',stake:'2000'}],'single').cost - 1380) < 1e-9, 'cost 1380');
+  ok(Math.abs(maths([{bet:'A',odds:'-0.69',stake:'2000'}],'single').payout - 3380) < 1e-9, 'return 3380');
+
+  $('mymode').value = 'stake';
+  const s2 = maths([{bet:'A',odds:'-0.69',stake:'1380'}],'single');
+  ok(Math.abs(s2.cost - 1380) < 1e-9, 'stake-mode cost');
+  ok(Math.abs(s2.payout - 3380) < 1e-9, 'stake-mode 1380→3380');
+
+  $('ofmt').value = 'EU';
+  ok(maths([{bet:'A',odds:'1.9',stake:''}],'parlay').payout === 0, 'parlay needs every stake');
+  ok(maths([blank()],'single').payout === 0, 'empty ticket pays 0');
+  $('ofmt').value = kf; $('mymode').value = km;
+})();
+
+$('pid').value = randId();
+$('bid').value = nextId($('pid').value);
+$('bdate').value = nowStr();
+render();
+
+// —— 密码门：只在公网 github.io 上拦，本机 file:// 和 VPS 不弹 ——
+(function gate(){
+  const HASH = 3759190041;                        // djb2("k7Slip2026")
+  const h = s => { let x = 5381; for (const c of s) x = ((x * 33) ^ c.codePointAt(0)) >>> 0; return x; };
+  if (!/\.github\.io$/.test(location.hostname)) return;
+  const el = $('gate');
+  if (sessionStorage.getItem('slip-ok') === String(HASH)) return;
+  el.classList.add('on');
+  $('gateform').addEventListener('submit', e => {
+    e.preventDefault();
+    if (h($('pw').value) === HASH) {
+      sessionStorage.setItem('slip-ok', String(HASH));
+      el.classList.remove('on');
+    } else {
+      $('gerr').textContent = '密码不对';
+    }
+  });
+})();
+</script>
+</body>
+</html>
